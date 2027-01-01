@@ -7,7 +7,13 @@ this for circles, which polynomials cannot.
 
 ![The five geometries with their control nets](figure.png)
 
-This repository holds the geometry step only: there is no solver here.
+The Octave functions below are the geometry step only. A solver built on the same
+idea is in [`maxwell-torus/`](maxwell-torus): Maxwell's equations in 3D on a
+tokamak-shaped torus, in Python.
+
+![Field line, poloidal field and lowest cavity mode](maxwell-torus/tokamak.png)
+
+## Geometries
 
 | Function | Shape | Construction |
 |---|---|---|
