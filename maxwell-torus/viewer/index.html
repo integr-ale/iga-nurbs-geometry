@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaos at the plasma edge</title>
+<meta name="claude:search" content="Interactive 3D model of a tokamak with an ITER-like plasma and 27 perturbation coils. Drag to turn it and move a slider to raise the coil current: magnetic field lines at the edge become chaotic and land on the wall. Dark plum scene with pink field lines and copper coils. Also known as a fusion reactor, RMP or ELM coil, or Poincaré map viewer.">
+<style>
+:root{--bg:#1b0e17;--panel:#28161f;--ink:#f7e9ee;--soft:#cdb3bf;--pink:#ff5c93;--pale:#b9d3df;--copper:#d98a4e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:600;line-height:1.08;margin:0;text-wrap:balance}
+p{margin:0;max-width:66ch}
+.in{max-width:1180px;margin:auto;padding-inline:max(18px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&display=swap">
+</head>
+<body>
+<style>
+#stage{position:relative;height:min(76vh,820px);min-height:430px;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#view:active{cursor:grabbing}
+#stage header{position:absolute;inset:0 0 auto 0;pointer-events:none;padding-top:22px}
+h1{font-size:clamp(28px,4.4vw,46px);max-width:13ch}
+#wait{position:absolute;left:0;right:0;top:50%;text-align:center;color:var(--soft)}
+#key{position:absolute;right:max(18px,4vw);bottom:12px;display:grid;gap:2px;font-size:14px;color:var(--soft);pointer-events:none}
+#key span::before{content:"";display:inline-block;width:16px;height:4px;border-radius:2px;margin-right:8px;vertical-align:middle;background:var(--c)}
+#desk{background:var(--panel)}
+#desk .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px 40px;padding-block:20px 24px;align-items:center}
+#amps{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#amps output{font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#6b3f2a,var(--copper))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#6b3f2a,var(--copper))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:var(--ink);border:0}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:var(--ink);border:0}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:#3b222e;border:0;border-radius:8px;min-height:44px;padding:0 16px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--pale);outline-offset:2px}
+#say{font-size:18px;line-height:1.45;min-height:4.4em}
+@media(max-width:720px){#desk .in{grid-template-columns:minmax(0,1fr)}#say{min-height:6em;font-size:17px}#stage{height:62vh}}
+</style>
+<div id="stage">
+<canvas id="view" tabindex="0" aria-label="3D tokamak. Drag to turn, pinch or scroll to zoom, arrow keys also turn it."></canvas>
+<header><div class="in"><h1>Chaos at the plasma edge</h1></div></header>
+<div id="wait" role="status">Loading the field…</div>
+<div id="key"><span style="--c:var(--pink)">field lines that escape</span><span style="--c:var(--pale)">field lines that stay</span><span style="--c:var(--copper)">coils (front ones left out)</span></div>
+</div>
+<div id="desk"><div class="in">
+<div>
+<div id="amps"><label for="cur">Coil current</label><output id="out" for="cur">45 kAt</output></div>
+<input id="cur" type="range" min="0" max="6" step="1" value="3">
+<div class="btns" role="group" aria-label="View"><button id="play">Ramp the current</button><button data-v="all" aria-pressed="true">Whole machine</button><button data-v="cut" aria-pressed="false">Cut face</button><button data-v="div" aria-pressed="false">Landing zone</button></div>
+</div>
+<p id="say" aria-live="polite"></p>
+</div></div>
+
+<style>
+#more .in{padding-block:clamp(36px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px 48px}
+#more h2{font-size:26px;margin-bottom:10px}
+#more p+p{margin-top:12px}
+#more p{color:#e6d3db}
+#lost{width:100%;height:260px;display:block}
+#lost text{fill:var(--soft);font-size:13px}
+@media(max-width:720px){#more .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="more"><div class="in">
+<div><h2>More current, deeper leak</h2><svg id="lost" role="img" aria-label="Share of field lines lost within 300 turns against depth in the plasma, for the chosen current"></svg></div>
+<div><h2>What you are looking at</h2>
+<p>A perfectly symmetric tokamak keeps every field line on its own closed surface. The 27 coils break that symmetry by about one part in a thousand, in a pattern that repeats three times round the torus.</p>
+<p>Where a line closes on itself after a few turns, the small push adds up and the surface tears into a chain of islands. Where the islands overlap, lines wander. The edge has an X‑point, so a wandering line soon reaches the wall.</p></div>
+<div><h2>What is real here</h2>
+<p>Plasma size, field (5.3 T) and current (15 MA) follow ITER. So do the number of coils, their toroidal positions and spans, and their 90 kAt limit. The coil field is solved in 3D with isogeometric splines that keep its divergence at zero to rounding error; it matches a direct Biot–Savart sum to 0.1% inside the plasma edge.</p></div>
+<div><h2>What is simplified</h2>
+<p>The plasma does not react to the coils, as in the vacuum models used for coil design; real plasmas partly screen them. The pressure and current profiles are the simplest that give an X‑point. The height and radius of the coils are approximate, and the wall is a smooth stand-in for the real divertor.</p></div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s), T = window.THREE, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const PINK = 0xff5c93, PALE = 0xb9d3df, COPPER = 0xd98a4e, BG = 0x1b0e17;
+const OPEN = Math.PI * 1.5;                       // the torus is drawn from 0 to 270 degrees
+let close = false, data, head, now = 3, timer = 0, dirty = true;
+
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const ints = s => new Int16Array(bytes(s).buffer);
+// machine axes (x, y, z up) to scene axes (y up)
+const put = (a, i, x, y, z) => { a[i] = x; a[i + 1] = z; a[i + 2] = -y; };
+
+async function load() {
+  const r = await fetch('data.json'), rd = r.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    parts.push(value); n += value.length;
+    $('#wait').textContent = `Loading the field… ${(n / 1e6).toFixed(1)} MB`;
+  }
+  return JSON.parse(await new Blob(parts).text());
+}
+
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, .1, 200);
+scene.background = new T.Color(BG);
+const view = $('#view'), ren = new T.WebGLRenderer({ canvas: view, antialias: true, preserveDrawingBuffer: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+scene.add(new T.HemisphereLight(0xffeef4, 0x2a1020, 1.1));
+const key = new T.DirectionalLight(0xfff0e6, 2.4); key.position.set(6, 14, 9); scene.add(key);
+const rim = new T.DirectionalLight(0xff9cc0, 1.0); rim.position.set(-12, 4, -8); scene.add(rim);
+
+/* a closed outline [R, Z] swept round the axis */
+function sweep(ring, phi0, phi1, n) {
+  const m = ring.length, pos = new Float32Array((n + 1) * (m + 1) * 3), idx = [];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    const f = phi0 + (phi1 - phi0) * i / n, [R, Z] = ring[j % m];
+    put(pos, (i * (m + 1) + j) * 3, R * Math.cos(f), R * Math.sin(f), Z);
+    if (i < n && j < m) { const a = i * (m + 1) + j, b = a + m + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+/* flat disc or ring on a cut face */
+function face(outer, inner, phi) {
+  const s = new T.Shape(outer.map(p => new T.Vector2(...p)));
+  if (inner) s.holes.push(new T.Path(inner.map(p => new T.Vector2(...p))));
+  const g = new T.ShapeGeometry(s), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const R = p.getX(i), Z = p.getY(i); put(p.array, i * 3, R * Math.cos(phi), R * Math.sin(phi), Z); }
+  return g;
+}
+/* the hot core on a cut face, paler towards the axis */
+function glow(ring, phi) {
+  const m = ring.length, N = 24, pos = [], col = [], idx = [], c = new T.Color(), hot = new T.Color(0xfff1e4), rimc = new T.Color(0xe8487f);
+  const R0 = ring.reduce((s, p) => s + p[0], 0) / m, Z0 = ring.reduce((s, p) => s + p[1], 0) / m, a = [0, 0, 0];
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= m; j++) {
+    const q = i / N, R = R0 + (ring[j % m][0] - R0) * q, Z = Z0 + (ring[j % m][1] - Z0) * q;
+    put(a, 0, R * Math.cos(phi), R * Math.sin(phi), Z); pos.push(...a);
+    c.copy(hot).lerp(rimc, q ** 1.6); col.push(c.r, c.g, c.b);
+    if (i < N && j < m) { const k = i * (m + 1) + j, l = k + m + 1; idx.push(k, k + 1, l, l, k + 1, l + 1); }
+  }
+  const g = new T.BufferGeometry(); g.setIndex(idx);
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  return g;
+}
+const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(16, 16, 15, 0, 7); x.fill(); return new T.CanvasTexture(c); })();
+const clear = g => { while (g.children.length) { const c = g.children.pop(); c.geometry.dispose(); } };
+const inner = [], coils = [], faces = new T.Group(), lines = new T.Group(), marks = new T.Group();
+scene.add(faces, lines, marks);
+const pulse = { value: 0 };
+const lineMat = (col, lost) => {
+  const m = new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: .55, roughness: .5 });
+  m.onBeforeCompile = s => {                      // a bright bead runs along each line
+    s.uniforms.uT = pulse;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=uv.x;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vS;uniform float uT;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat b=fract(vS*3.-uT);totalEmissiveRadiance+=vec3(1.,.9,.95)*pow(b,24.)*1.2;');
+  };
+  return m;
+};
+const mats = { lost: lineMat(PINK), stay: lineMat(PALE) };
+
+function build() {
+  const wall = new T.Mesh(sweep(head.wall, 0, OPEN, 160), new T.MeshStandardMaterial({ color: 0x6f5a66, roughness: .55, metalness: .35, side: T.FrontSide }));
+  const core = new T.Mesh(sweep(head.core, 0, OPEN, 160), new T.MeshStandardMaterial({ color: 0xd4608a, roughness: .6, emissive: 0xa82a58, emissiveIntensity: .5, side: T.DoubleSide }));
+  // the wall is drawn from inside only, so its near side never hides the plasma
+  scene.add(wall, core); inner.push(core);
+  for (const f of [0, OPEN]) {
+    const disc = new T.Mesh(glow(head.core, f), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+    scene.add(disc); inner.push(disc);
+    scene.add(new T.Mesh(face(head.wall, head.core, f), new T.MeshBasicMaterial({ color: 0x12080f, side: T.DoubleSide })));
+    const pts = [...head.wall, head.wall[0]].map(([R, Z]) => { const a = [0, 0, 0]; put(a, 0, R * Math.cos(f), R * Math.sin(f), Z); return new T.Vector3(...a); });
+    scene.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 240, .035, 6), new T.MeshStandardMaterial({ color: 0xd8c6cf, roughness: .4, metalness: .3 })));
+  }
+  for (const c of head.coils) {
+    let mid = Math.atan2(c.path.reduce((s, p) => s + p[1], 0), c.path.reduce((s, p) => s + p[0], 0));
+    if (mid < 0) mid += 2 * Math.PI;
+    if (mid > OPEN - .2) continue;                // those in front of the cut are left out
+    const p = c.path.map(q => { const a = [0, 0, 0]; put(a, 0, ...q); return new T.Vector3(...a); });
+    const curve = new T.CurvePath();
+    p.forEach((q, i) => curve.add(new T.LineCurve3(q, p[(i + 1) % p.length])));
+    const m = new T.Mesh(new T.TubeGeometry(curve, 140, .065, 10, true), new T.MeshStandardMaterial({ color: COPPER, emissive: 0xff9a4d, emissiveIntensity: 0, roughness: .35, metalness: .55 }));
+    m.userData.i = c.i; coils.push(m); scene.add(m);
+  }
+}
+
+function show(k) {
+  now = k;
+  const d = data[k + 1], I = d.kA;
+  for (const c of coils) c.material.emissiveIntensity = Math.abs(c.userData.i) * I / 90 * .9;
+  clear(faces); clear(lines); clear(marks);
+  // crossings on the two cut faces, lifted a little off the plate
+  d.faces.forEach((f, j) => {
+    const phi = j ? OPEN : 0, off = j ? .012 : -.012, p = ints(f.p), l = bytes(f.life), n = l.length;
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), a = new T.Color(PALE), b = new T.Color(PINK);
+    for (let i = 0; i < n; i++) {
+      const R = p[2 * i] / 1e3, Z = p[2 * i + 1] / 1e3, q = l[i] === 255 ? a : b;
+      put(pos, i * 3, R * Math.cos(phi) - off * Math.sin(phi), R * Math.sin(phi) + off * Math.cos(phi), Z);
+      col.set([q.r, q.g, q.b], i * 3);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3));
+    faces.add(new T.Points(g, new T.PointsMaterial({ size: .026, map: dot, alphaTest: .5, vertexColors: true })));
+  });
+  for (const q of d.lines) {
+    const p = ints(q.p), run = [];
+    let cur = [];
+    for (let i = 0; i < p.length; i += 3) {       // keep the part outside the open wedge
+      let f = Math.atan2(p[i + 1], p[i]); if (f < 0) f += 2 * Math.PI;
+      if (f <= OPEN) { const a = [0, 0, 0]; put(a, 0, p[i] / 1e3, p[i + 1] / 1e3, p[i + 2] / 1e3); cur.push(new T.Vector3(...a)); }
+      else { if (cur.length > 3) run.push(cur); cur = []; }
+    }
+    if (cur.length > 3) run.push(cur);
+    for (const r of run) lines.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(r), r.length * 2, .017, 5), q.lost ? mats.lost : mats.stay));
+  }
+  // landing points, repeated at 120 and 240 degrees
+  const s = ints(d.strikes.p), n = s.length / 3, pos = [], a = [0, 0, 0];
+  for (let i = 0; i < n; i++) for (let t = 0; t < 3; t++) {
+    const f = (s[3 * i + 2] / 10 + 120 * t) * Math.PI / 180, R = s[3 * i] / 1e3, Z = s[3 * i + 1] / 1e3;
+    if (f > OPEN) continue;
+    put(a, 0, R * Math.cos(f), R * Math.sin(f), Z + .012); pos.push(...a);
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  marks.add(new T.Points(g, new T.PointsMaterial({ size: close ? .07 : .05, map: dot, alphaTest: .5, color: 0xff9dbd })));
+  $('#cur').value = k; $('#out').textContent = `${I} kAt`;
+  $('#cur').setAttribute('aria-valuetext', `${I} kiloampere-turns`);
+  $('#say').textContent = d.deepest === null
+    ? 'Coils off. Every traced line stays on its own surface for all 300 turns.'
+    : `Lines now escape from the outer ${Math.round((1 - d.deepest) * 100)}% of the magnetic flux. ` +
+      (I < 40 ? 'Only a thin skin is chaotic, right at the edge.' : I < 70 ? 'Islands show as holes in the pattern on the cut face, with chaos between them and the edge.' : 'Neighbouring island chains now overlap, and the chaos reaches well inside. The core stays intact.');
+  chart(); dirty = true;
+}
+
+function chart() {
+  const s = $('#lost'), w = s.clientWidth, h = s.clientHeight, L = 44, B = 42, X = v => L + (v - .6) / .4 * (w - L - 10), Y = v => 12 + (1 - v) * (h - 12 - B);
+  const path = r => r.profile.map((v, i) => `${i ? 'L' : 'M'}${X(.6 + .398 * i / 79).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  s.innerHTML = [0, .5, 1].map(v => `<path d="M${L} ${Y(v)}H${w - 10}" stroke="#4b3340"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join('') +
+    data.slice(1).map((r, i) => i === now ? '' : `<path d="${path(r)}" fill="none" stroke="#7d5468" stroke-width="1.2"/>`).join('') +
+    `<path d="${path(data[now + 1])}" fill="none" stroke="#ff5c93" stroke-width="3" stroke-linejoin="round"/>` +
+    [.6, .7, .8, .9, 1].map(v => `<text x="${X(v)}" y="${h - B + 20}" text-anchor="middle">${v.toFixed(1)}</text>`).join('') +
+    `<text x="${L}" y="${h - 4}">deeper in the plasma</text><text x="${w - 10}" y="${h - 4}" text-anchor="end">edge</text>`;
+}
+
+/* camera: angles round a target, eased towards the chosen view */
+const views = { all: { a: -.80, e: .50, d: 31, t: [0, -.6, 0] }, cut: { a: -1.45, e: .06, d: 15.5, t: [5.6, -.15, 0] }, div: { a: -.80, e: .80, d: 15, t: [-3.0, -3.6, -3.1] } };
+const at = { ...views.all, t: [...views.all.t] }; let to = null;
+function frame() {
+  const w = view.clientWidth, h = view.clientHeight;
+  if (view.width !== Math.round(w * ren.getPixelRatio()) || view.height !== Math.round(h * ren.getPixelRatio())) { ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
+  if (to) {
+    const k = calm ? 1 : .09; let m = 0;
+    for (const q of ['a', 'e', 'd']) { m = Math.max(m, Math.abs(to[q] - at[q])); at[q] += (to[q] - at[q]) * k; }
+    at.t = at.t.map((v, i) => { m = Math.max(m, Math.abs(to.t[i] - v)); return v + (to.t[i] - v) * k; });
+    if (m < .002) to = null; dirty = true;
+  }
+  if (!calm) { pulse.value = (performance.now() / 5200) % 1; dirty = true; }
+  if (dirty && data) {
+    const d = at.d * Math.max(1, 1.13 / cam.aspect), t = new T.Vector3(...at.t);
+    cam.position.set(t.x + d * Math.cos(at.e) * Math.cos(-at.a), t.y + d * Math.sin(at.e), t.z + d * Math.cos(at.e) * Math.sin(-at.a));
+    cam.lookAt(t); ren.render(scene, cam); dirty = false;
+  }
+  requestAnimationFrame(frame);
+}
+const look = v => {
+  to = views[v];
+  for (const m of [...inner, lines]) m.visible = v !== 'div';   // clear the way down to the landing points
+  marks.children.forEach(m => m.material.size = v === 'div' ? .07 : .05); close = v === 'div';
+  document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
+const fingers = new Map(); let gap = 0;
+const turn = (x, y) => { to = null; at.a -= x * .006; at.e = Math.min(1.45, Math.max(-.6, at.e + y * .005)); dirty = true; };
+const zoom = f => { to = null; at.d = Math.min(60, Math.max(4, at.d * f)); dirty = true; };
+view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); gap = 0; });
+view.addEventListener('pointermove', e => {
+  const p = fingers.get(e.pointerId); if (!p) return;
+  if (fingers.size === 1) turn(e.clientX - p[0], e.clientY - p[1]);
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], g = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom(gap / g); gap = g; }
+});
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, e => { fingers.delete(e.pointerId); gap = 0; });
+view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .001)); }, { passive: false });
+view.addEventListener('keydown', e => { const k = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (k) { e.preventDefault(); turn(...k); } else if (e.key === '+') zoom(.9); else if (e.key === '-') zoom(1.1); });
+document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => look(b.dataset.v)));
+const stop = () => { clearInterval(timer); timer = 0; $('#play').textContent = 'Ramp the current'; };
+$('#cur').addEventListener('input', e => { stop(); show(+e.target.value); });
+$('#play').addEventListener('click', () => {
+  if (timer) return stop();
+  show(0); $('#play').textContent = 'Stop';
+  timer = setInterval(() => now < 6 ? show(now + 1) : stop(), 1400);
+});
+const ro = new ResizeObserver(() => { dirty = true; if (data) chart(); }); ro.observe($('#stage'));
+load().then(d => { data = d; head = d[0]; build(); show(3); $('#wait').remove(); window.scene3d = { show, at, look }; })
+  .catch(e => { $('#wait').textContent = 'The 3D data did not load. Reload the page to try again.'; console.error(e); });
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

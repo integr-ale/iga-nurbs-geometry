@@ -1,0 +1,449 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx,booktabs,array,microtype}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+
+
+\newcommand{\curl}{\operatorname{curl}}
+\renewcommand{\div}{\operatorname{div}}
+\newcommand{\grad}{\operatorname{grad}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\psiN}{\psi_{\mathrm N}}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{\textbf{Isogeometric Maxwell solvers on a tokamak}\\[4pt]
+\large From the spline de Rham complex to magnetic ripples, chaos and edge turbulence}
+\author{integr-ale\\[2pt]\small\url{https://github.com/integr-ale/iga-nurbs-geometry}}
+\date{January 2027}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent These notes explain how isogeometric analysis (IGA) solves Maxwell's equations on toroidal domains, and what happens to a tokamak's magnetic field when its symmetry is broken. The central idea is that splines reproduce the whole sequence $\grad$, $\curl$, $\div$ exactly, so that the discrete field has the right topology and no divergence. We use this first on problems with known answers, then to follow field lines through two kinds of ripple: a simple helical deformation of the wall, and the field of 27 perturbation coils like ITER's. Both turn closed magnetic surfaces into islands and then into chaos. Finally we let a plasma move in that geometry and compare four regimes. Every number comes from the code in the repository; Section~\ref{sec:limits} says what the models leave out.
+\end{abstract}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/field_lines.png}\hfill
+\includegraphics[width=0.49\textwidth]{figures/plasma.png}
+\caption{The two end points of these notes. \emph{Left:} field lines at the plasma edge with the coils at 75~kAt; pink lines reach the wall, pale ones do not. \emph{Right:} plasma density in the turbulent regime, with ions streaming across the part cut away. Both are pictures of the interactive pages in the repository.}
+\label{fig:cover}
+\end{figure}
+
+
+\section{The idea in one page}
+
+A finite element method for Maxwell's equations can converge for the wrong reasons, or not at all. The trouble is not accuracy but structure. Three facts hold for smooth fields on any domain,
+\begin{equation}
+\curl\grad = 0,\qquad \div\curl = 0,\qquad
+\text{and the gap between kernel and image is topology.}
+\label{eq:facts}
+\end{equation}
+If a discretisation breaks the first two, a cavity acquires resonances that do not exist, and a magnetic field acquires sources that act on its field lines like friction.
+
+Splines repair this almost for free, because \emph{the derivative of a spline of degree $p$ is a spline of degree $p-1$}. Choosing the two degrees in the right places gives four discrete spaces for which \eqref{eq:facts} holds exactly. The rest of the document uses that one fact three times:
+
+\begin{enumerate}
+\item in Section~\ref{sec:maxwell}, to compute cavity modes and static fields, and to read the currents of a tokamak off the topology of its domain;
+\item in Sections~\ref{sec:lines}--\ref{sec:coils}, to follow field lines for hundreds of turns without numerical friction, so that the chaos we see is the field's own;
+\item in Section~\ref{sec:plasma}, in a weaker form, to let a turbulent plasma flow while conserving energy and enstrophy.
+\end{enumerate}
+
+\section{The spline de Rham complex}
+\label{sec:complex}
+
+\subsection{One dimension}
+
+Isogeometric analysis \cite{hughes2005} uses the splines that describe a shape also as the basis for the unknowns. Let $B_0,\dots,B_{n-1}$ be the B-splines of degree $p$ on a given knot vector $(t_i)$, and let $D_i$ be the B-splines of degree $p-1$ on the same knots, scaled so that $\int D_i = 1$ (Figure~\ref{fig:splines}). Then
+\begin{equation}
+B_j' = D_{j-1} - D_j
+\qquad\Longrightarrow\qquad
+\Bigl(\sum_j c_j B_j\Bigr)' = \sum_j (c_{j+1}-c_j)\,D_j .
+\label{eq:derivative}
+\end{equation}
+Differentiation acts on the coefficients as a \emph{difference}. The matrix $\mathsf d$ of this difference contains only $0$, $1$ and $-1$: it knows nothing about the knots, the degree or the geometry. In a periodic direction the indices wrap around.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.93\textwidth]{figures/splines.pdf}
+\caption{Cubic B-splines and the quadratic splines $D_j$ that span their derivatives. The derivative of the blue curve on the left is the blue curve minus the red one on the right: $B_4' = D_3 - D_4$.}
+\label{fig:splines}
+\end{figure}
+
+\subsection{Three dimensions}
+
+On the cube $[0,1]^3$ take tensor products. Writing $BDD$ for ``$B$ in the first direction, $D$ in the other two'', define
+\begin{align*}
+V^0 &= \langle BBB\rangle, &
+V^1 &= \langle DBB\rangle\times\langle BDB\rangle\times\langle BBD\rangle,\\
+V^3 &= \langle DDD\rangle, &
+V^2 &= \langle BDD\rangle\times\langle DBD\rangle\times\langle DDB\rangle .
+\end{align*}
+The pattern has a simple reading. A 1-form is integrated along lines, so each component has a $D$ along its own direction. A 2-form is integrated across surfaces, so each component has a $D$ in the two directions of the surface. By \eqref{eq:derivative} the spaces fit together,
+\begin{equation}
+V^0 \xrightarrow{\ \mathsf G\ } V^1 \xrightarrow{\ \mathsf C\ } V^2 \xrightarrow{\ \mathsf D\ } V^3,
+\qquad \mathsf C\,\mathsf G = 0,\qquad \mathsf D\,\mathsf C = 0,
+\label{eq:complex}
+\end{equation}
+where $\mathsf G,\mathsf C,\mathsf D$ are built from $\mathsf d$ by Kronecker products, for instance $\mathsf G = (\mathsf d\otimes I\otimes I,\ I\otimes\mathsf d\otimes I,\ I\otimes I\otimes\mathsf d)^{\!\top}$ in block form. The products in \eqref{eq:complex} vanish in integer arithmetic, not up to rounding. This is the construction of Buffa, Rivas, Sangalli and V\'azquez \cite{buffa2010,buffa2011}; the general theory of why it is the right thing to do is finite element exterior calculus \cite{arnold2006}.
+
+\subsection{Where the geometry enters}
+
+Let $F:[0,1]^3\to\Omega$ be the map onto the real domain, with Jacobian matrix $DF$, $J=\det DF>0$ and metric $g = DF^\top DF$. Fields are carried to $\Omega$ by the transformation that preserves their line or surface integrals:
+\begin{equation}
+\bm E = DF^{-\top}\,\hat{\bm E}\quad(\text{1-form}),\qquad
+\bm B = \tfrac1J\,DF\,\hat{\bm B}\quad(\text{2-form}).
+\label{eq:pullback}
+\end{equation}
+With these rules $\curl$ and $\div$ commute with the map, so the matrices $\mathsf C$ and $\mathsf D$ are the same for a cube and for a tokamak. The shape appears only in the inner products,
+\begin{equation}
+(\mathsf M_1)_{ij} = \int \hat{\bm u}_i\cdot g^{-1}\hat{\bm u}_j\,J\,\dd\hat x,
+\qquad
+(\mathsf M_2)_{ij} = \int \hat{\bm w}_i\cdot g\,\hat{\bm w}_j\,\tfrac1J\,\dd\hat x .
+\label{eq:mass}
+\end{equation}
+This separation is worth stating on its own: \textbf{topology lives in the incidence matrices, geometry lives in the mass matrices.} In the toroidal direction $F$ uses the exact NURBS circle, made of four rational arcs. Where two arcs meet, the map is only $C^1$, so knots are repeated there to keep the splines no smoother than the geometry.
+
+\section{Maxwell's equations on a torus}
+\label{sec:maxwell}
+
+\subsection{Resonant modes of a cavity}
+
+In an empty chamber with perfectly conducting walls, a mode of frequency $ck/2\pi$ satisfies
+\begin{equation}
+\curl\curl\bm E = k^2\bm E \ \text{ in }\Omega,\qquad \bm E\times\bm n = 0\ \text{ on }\partial\Omega .
+\end{equation}
+Expanding $\bm E$ in $V^1$ with coefficients $\mathsf e$, and dropping the tangential ones on the wall, gives
+\begin{equation}
+\mathsf C^\top\mathsf M_2\,\mathsf C\,\mathsf e = k^2\,\mathsf M_1\,\mathsf e .
+\label{eq:cavity}
+\end{equation}
+
+The danger is the kernel. Every gradient solves \eqref{eq:cavity} with $k=0$, so zero is an eigenvalue of enormous multiplicity. In the complex this kernel is exactly $\mathsf G V^0$ and stays at zero. If all three components of $\bm E$ use the \emph{same} splines instead, discrete gradients are missing from the space, and their eigenvalues leave zero and scatter among the physical ones.
+
+A torus with square section (radii 1 and 2, height 1) tests this, since it is the cavity between two coaxial cylinders and its spectrum is known from Bessel functions. Below $k^2=16$ there are 14 modes. On the same coarse mesh the complex finds 14, all within $0.3\,\%$. Equal degrees give 137 (Figure~\ref{fig:validation}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/validation.pdf}
+\caption{Checks on a torus with square section. \emph{Left:} the static field converges to $1/R$ with order $p$. \emph{Centre:} the eigenvalue of the TE$_{11}$ mode converges with order $2p$. \emph{Right:} eigenvalues below 16; the number of modes is in brackets, and some are double. Using the same splines for every component of $\bm E$ fills the spectrum with modes that do not exist.}
+\label{fig:validation}
+\end{figure}
+
+\subsection{Static fields are topology}
+
+Where there is no current, a static magnetic field that does not cross the walls satisfies
+\begin{equation}
+\curl\bm B=0,\qquad \div\bm B=0,\qquad \bm B\cdot\bm n=0 .
+\end{equation}
+On a ball the only solution is zero. On other domains such \emph{harmonic fields} form a space whose dimension is the first Betti number $b_1$, the number of independent loops. In the complex, Betti numbers are ranks of integer matrices, $b_1 = \dim\ker\mathsf C - \operatorname{rank}\mathsf G$, and the code finds
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+domain & $b_1$ & the field\\
+\midrule
+solid torus & 1 & toroidal, $\propto 1/R$\\
+gap between plasma and wall, $T^2\times I$ & 2 & toroidal and poloidal\\
+\bottomrule
+\end{tabular}
+\end{center}
+Amp\`ere's law gives the two numbers a meaning. The circulation of $\bm B$ the long way round measures the current in the toroidal field coils, and the circulation the short way round measures the current in the plasma. \emph{The topology of the gap is the reason a tokamak has exactly two currents to choose.}
+
+To compute the field, start from any 1-form $z$ with the right circulation, for example the constant form $\dd\hat x_i$, and remove its gradient part: $h = z-\mathsf G\psi$ with $\mathsf G^\top\mathsf M_1\mathsf G\,\psi = \mathsf G^\top\mathsf M_1 z$. This is the discrete Hodge decomposition. For the poloidal field in an ITER-sized gap, the 3D solution bounds the energy from above, and an unrelated 2D problem bounds it from below. They agree to $2\times10^{-8}$.
+
+\section{Field lines, and why ripples matter}
+\label{sec:lines}
+
+\subsection{A Hamiltonian system in disguise}
+
+Charged particles follow magnetic field lines to first approximation, so a tokamak works only if the lines stay inside. Use the toroidal angle $\phi$ as ``time''. In the coordinates $(u,v)$ of the cross-section, with $u$ running outwards and $v$ around, a line of the 2-form $\hat{\bm B}$ obeys
+\begin{equation}
+\frac{\dd u}{\dd\hat t}=\frac{\hat B^u}{\hat B^t},\qquad
+\frac{\dd v}{\dd\hat t}=\frac{\hat B^v}{\hat B^t},
+\label{eq:lines}
+\end{equation}
+where $\hat t$ is the toroidal parameter. The Jacobian has cancelled, so \emph{field lines depend only on the spline coefficients of the 2-form}. Since $\mathsf D\hat{\bm B}=0$ exactly, the flow preserves magnetic flux. Equation \eqref{eq:lines} is a Hamiltonian system with one and a half degrees of freedom: the Hamiltonian is the poloidal flux $\psi_p$, and the action is the toroidal flux $\psi_t$,
+\begin{equation}
+\frac{\dd\theta}{\dd\phi}=\frac{\partial\psi_p}{\partial\psi_t}=\frac1q,\qquad
+\frac{\dd\psi_t}{\dd\phi}=-\frac{\partial\psi_p}{\partial\theta}.
+\label{eq:hamilton}
+\end{equation}
+The \emph{safety factor} $q$ counts toroidal turns per poloidal turn.
+
+With axisymmetry, $\psi_p$ depends on $\psi_t$ alone. The system is integrable, every line stays on a nested torus, and no chaos is possible. \textbf{A ripple is anything that makes $\psi_p$ depend on $\phi$.} It removes the conserved quantity.
+
+This also explains the insistence on $\div\bm B=0$. A numerical divergence acts on \eqref{eq:lines} as dissipation, and even weak dissipation can destroy or create the surfaces we are trying to observe.
+
+\subsection{Resonance, islands, overlap}
+
+Write the perturbed Hamiltonian near a surface where $q=m/n$ as
+\begin{equation}
+\psi_p = \psi_{p0}(\psi_t) + h_{mn}\cos(m\theta-n\phi).
+\end{equation}
+On that surface the phase $m\theta-n\phi$ is constant along the unperturbed line. The line meets the same push at every turn, and the pushes add up. Elsewhere they average out. Expanding around the resonance gives a pendulum: the surface tears into a chain of \emph{magnetic islands} with half width
+\begin{equation}
+w_{mn} = 2\sqrt{\frac{h_{mn}\,q}{|\dd q/\dd\psi_p|}}\qquad\text{(in }\psi_p).
+\label{eq:width}
+\end{equation}
+Three lessons follow. The width grows as the \emph{square root} of the perturbation, so small ripples make surprisingly large islands. Strong shear (large $\dd q/\dd\psi_p$) makes islands narrower. And only the resonant harmonics matter to this order: a strong ripple with the wrong helicity does little.
+
+The amplitude $h_{mn}$ needs no special coordinates. It is the average of the perturbing vector potential along the closed unperturbed line,
+\begin{equation}
+h_{mn}\cos(\cdot) = \frac{1}{2\pi m}\oint \delta\bm A\cdot\dd\bm\ell,
+\label{eq:melnikov}
+\end{equation}
+taken over $m$ toroidal turns (here per radian of $\phi$). It does not change under $\delta\bm A\to\delta\bm A+\nabla\chi$, and $\delta\bm A$ is exactly the 1-form the solver produces.
+
+When neighbouring chains touch, lines can pass from one to the next and motion becomes chaotic. Chirikov's criterion \cite{chirikov1979} measures this by
+\begin{equation}
+\sigma = \frac{w_{1}+w_{2}}{|\psi_1-\psi_2|}\gtrsim 1 .
+\label{eq:chirikov}
+\end{equation}
+
+\subsection{The ripple terms, one by one}
+\label{sec:terms}
+
+``Ripple'' is used for several different things. Table~\ref{tab:ripples} separates them by the harmonic they add, because by \eqref{eq:width} that decides what they do.
+
+\begin{table}[h]
+\centering\small
+\caption{Ways to break the symmetry of a tokamak. $N$ is the number of toroidal field coils.}
+\label{tab:ripples}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{6.7cm}@{}}
+\toprule
+ripple & typical term & effect\\
+\midrule
+toroidal field ripple & $B_\phi=\dfrac{F}{R}\,[1+\delta(R,Z)\cos N\phi]$, with $N=18$ in ITER & The field is stronger under each coil. At $q=3$ resonance needs $m=54$, so islands are tiny; what matters is the loss of fast ions trapped between coils \cite{ripple2008}. Not modelled here.\\[3pt]
+error field & low $n$, mostly $n=1$ & Unwanted, from misaligned coils. Low $m$ and $n$ make it resonant and dangerous. Not modelled here.\\[3pt]
+helical wall ripple & gap width $\times\,[1+\varepsilon\cos(m\vartheta-n\phi)]$ & An idealised model with one chosen helicity. Section~\ref{sec:helical}.\\[3pt]
+resonant magnetic perturbation (RMP) & coil currents $I\cos n(\phi_j-\Phi)$, $n=3$ or 4 & Applied on purpose at the edge to control bursts of plasma called ELMs. Section~\ref{sec:coils}.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A finite set of coils never produces a single harmonic. Nine coils per row sampling $\cos 3\phi$ also produce every $n=3+9l$, that is $n=-6$, $12$ and so on. The solver keeps them all.
+
+\section{First ripple: a helical wall}
+\label{sec:helical}
+
+The simplest experiment that can become chaotic takes the gap of Section~\ref{sec:maxwell} and deforms its outer wall,
+\begin{equation}
+F:\quad P(u,v,\phi)=\bm a(v)+u\,\bigl[1+\varepsilon\cos(2\pi m v-n\phi)\bigr]\bigl(\bm b(v)-\bm a(v)\bigr),
+\qquad m=3,\ n=1,
+\label{eq:wall}
+\end{equation}
+where $\bm a$ is the plasma surface and $\bm b$ the unperturbed wall. Nothing else changes. The same matrices $\mathsf G,\mathsf C,\mathsf D$ are used, and the ripple enters only through the metric $g$ in \eqref{eq:mass}. The unknown is now the 2-form $\hat{\bm B}$: its two fluxes are fixed by a closed form $z$, and the energy is minimised over $\hat{\bm B}=z-\mathsf C\mathsf a$. This makes $\div\bm B=0$ and $\bm B\cdot\bm n=0$ exact, while $\curl\bm B=0$ holds weakly.
+
+Without ripple, $q$ runs from 2.65 at the plasma to 4.95 at the wall, and crosses 3 and 4. Figure~\ref{fig:ripple} shows what happens as $\varepsilon$ grows. Each dot marks a crossing of the plane $\phi=0$; the colour is the starting depth, so mixed colours mean mixed lines.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/ripple.pdf}
+\caption{Helical wall ripple. At $\varepsilon=0.05$ (2.5~cm at the outer midplane) the surfaces $q=3$ and $q=4$ have become islands; the second appears because the torus couples neighbouring $m$. At $\varepsilon=0.15$ (7.5~cm) a chaotic sea joins them, with island cores and some surfaces near the edges surviving, as KAM theory predicts. \emph{Bottom right:} the width of the $q=3$ island follows the square root law \eqref{eq:width}; the fitted exponent is 0.47.}
+\label{fig:ripple}
+\end{figure}
+
+\paragraph{Is the chaos real?} The relative divergence stays near $4\times10^{-16}$. The share of chaotic lines (neighbours separating by more than a factor $10^5$ in 400 turns) hardly changes with resolution:
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+$\varepsilon$ & reference & half the step along the line & finer mesh\\
+\midrule
+0.05 & 4\,\% & 4\,\% & 4\,\%\\
+0.10 & 28\,\% & 27\,\% & 26\,\%\\
+0.15 & 43\,\% & 42\,\% & not checked\\
+\bottomrule
+\end{tabular}
+\end{center}
+Two lines that start 1~\textmu m apart stay within about 2~mm after 200 turns in the symmetric case. At $\varepsilon=0.15$ they reach 10~cm within 50 turns.
+
+\paragraph{Is it realistic?} No, and the size is the reason. At $\varepsilon=0.15$ the field on the plasma surface changes by 1.3\,\% (rms). Coils designed for the purpose do it with about ten times less, as the next section shows.
+
+\section{Realistic ripple: an X-point plasma and 27 coils}
+\label{sec:coils}
+
+\subsection{The plasma}
+
+The equilibrium $\bm B=\nabla\psi\times\nabla\phi+F\nabla\phi$ solves the Grad--Shafranov equation
+\begin{equation}
+R\,\partial_R\!\Bigl(\frac1R\,\partial_R\psi\Bigr)+\partial_Z^2\psi=-\mu_0R^2p'(\psi)-FF'(\psi).
+\end{equation}
+With constant $p'$ and $FF'$ it is linear, and Cerfon and Freidberg \cite{cerfon2010} give exact solutions with an X-point. We take their ITER-like shape (major radius 6.2~m, 5.3~T, 15~MA), solve the equation with splines on the annulus of Figure~\ref{fig:machine}, and use the exact solution as boundary data and as a check. The safety factor at 95\,\% of the flux comes out as $q_{95}=2.89$, close to the value of 3 usual for ITER, without being imposed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/machine.pdf}
+\caption{\emph{Left:} flux surfaces (grey), the last closed one with its X-point (red), the computational domain (between the blue curves) and the three rows of coils. \emph{Right:} constant currents in the 27 coils, for the phases used here.}
+\label{fig:machine}
+\end{figure}
+
+\subsection{The coils}
+
+Three rows of nine window-frame coils carry currents
+\begin{equation}
+I_{r,j}=I\cos\bigl[3(\phi_{r,j}-\Phi_r)\bigr],\qquad r=\text{upper, middle, lower},\quad j=0,\dots,8 .
+\end{equation}
+Toroidal positions \cite{evans2012} and spans \cite{hu2021}, and the limit of 90~kAt, are the published ones. The coils lie outside the domain, so inside it their field is both curl-free and divergence-free. The solver therefore needs only the tangential vector potential on the two boundaries:
+\begin{enumerate}
+\item integrate the Biot--Savart potential along the edges of the boundary mesh; these integrals are precisely the degrees of freedom of a 1-form;
+\item find the interior coefficients that minimise $\mathsf a^\top\mathsf C^\top\mathsf M_2\mathsf C\,\mathsf a$;
+\item set $\hat{\bm B}=\mathsf C\,\mathsf a$, which has zero divergence by \eqref{eq:complex}.
+\end{enumerate}
+
+The domain is symmetric although the coils are not. With uniform splines in $\phi$ every matrix is circulant in that direction, and a Fourier transform splits the 3D problem into independent 2D ones without approximation. The pattern also repeats every $120^\circ$, so one third of the torus is enough. Linearity helps once more: six solutions (three rows, cosine and sine) cover every current and phase.
+
+Inside the plasma edge the result matches a direct Biot--Savart sum to $0.1\,\%$. At 45~kAt the coil field there is about 5.5~mT, one part in a thousand of the main field.
+
+\subsection{Results}
+
+The plasma is assumed not to react to the coils, the ``vacuum'' approximation of the design studies. Equation~\eqref{eq:melnikov} gives the islands for any choice of phases. The overlap is best at $(\Phi_U,\Phi_M,\Phi_L)=(72^\circ,0^\circ,56^\circ)$. The published optima for five 15~MA cases \cite{evans2012} lie between $60^\circ$ and $86^\circ$ for the upper row and between $34^\circ$ and $56^\circ$ for the lower one. This was not tuned, and it checks the handedness of the whole construction.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/edge.pdf}
+\caption{\emph{Left:} field-line crossings at 45~kAt. The chains at $\psiN\approx0.72$ and $0.88$ are $q=7/3$ and $q=8/3$. \emph{Right:} share of field lines that reach the wall, against the surface where they start.}
+\label{fig:edge}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\caption{Effect of the coil current. $\sigma$ is the overlap \eqref{eq:chirikov} of the islands $q=8/3$ and $q=9/3$.}
+\label{tab:edge}
+\begin{tabular}{rccc}
+\toprule
+current (kAt) & $\sigma_{8,9}$ & innermost surface losing lines, $\psiN$ & flux that leaks\\
+\midrule
+0 & -- & none & 0\\
+15 & 0.45 & 0.98 & outer 2\,\%\\
+30 & 0.64 & 0.94 & outer 6\,\%\\
+45 & 0.78 & 0.91 & outer 9\,\%\\
+60 & 0.90 & 0.84 & outer 16\,\%\\
+75 & 1.01 & 0.82 & outer 18\,\%\\
+90 & 1.10 & 0.81 & outer 19\,\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+There is no single current at which chaos begins. Near the X-point $q$ diverges, resonances crowd together and a thin chaotic layer exists at once; it then grows inwards (Table~\ref{tab:edge}, Figure~\ref{fig:edge}). The core stays intact. Lost lines land on the wall in spiral stripes with the threefold symmetry of the coils.
+
+\paragraph{One disagreement.} Design studies measure the width of the overlap region counted from the edge, and compare it with a criterion from the DIII-D tokamak. Taking 0.165 as threshold, our model reaches it at about 75~kAt, while the study finds 35--50~kAt for its 15~MA cases \cite{evans2012}. The likely cause is the simple current profile, which has less shear at the edge than a real one; we have not proved it.
+
+\section{Adding the plasma}
+\label{sec:plasma}
+
+\subsection{Equations}
+
+Chaotic field lines are not yet a moving plasma. The smallest model with real turbulence evolves the density $n$ (relative, in logarithmic form) and the electric potential $\varphi$ (in units of temperature):
+\begin{align}
+\partial_t n + c\{\varphi,n\} &= \sigma\nabla_\parallel^2(n-\varphi) + \gamma\,\partial_Z(\varphi-n) + \chi\nabla_\parallel^2 n + D\nabla_\perp^2 n,
+\label{eq:n}\\
+\rho^2\bigl(\partial_t\omega + c\{\varphi,\omega\}\bigr) &= \sigma\nabla_\parallel^2(n-\varphi) - \gamma\,\partial_Z n + \nu\rho^2\nabla_\perp^2\omega,
+\qquad \omega=\nabla_\perp^2\varphi .
+\label{eq:w}
+\end{align}
+This is the Hasegawa--Wakatani model \cite{hasegawa1983} extended to a torus. Each term has a job:
+\begin{itemize}
+\item $\{\varphi,\cdot\}$ is transport by the drift velocity $\bm E\times\bm B$. It moves plasma but creates nothing.
+\item $\sigma\nabla_\parallel^2(n-\varphi)$ is the current of electrons running along $\bm B$. They short-circuit potential differences, so this is the \emph{brake}. Hotter plasma conducts better and has a larger $\sigma$.
+\item $\gamma\,\partial_Z$ is the curvature of the torus, with $\gamma=2c/R_0$. Where density falls in the same direction as the field weakens, on the outer side, it amplifies ripples. This is the \emph{drive}.
+\item $\chi$, $D$ and $\nu$ are small losses. $\rho$ is the ion scale that sets the size of the eddies, and $c=\rho c_s$.
+\end{itemize}
+
+\subsection{Discretisation}
+
+In the poloidal plane, $n$ and $\varphi$ are $C^1$ quadratic splines. In weak form the bracket loses its metric altogether,
+\begin{equation}
+\int_\Omega\eta\,\{\varphi,f\}\,\dd A=\int_{[0,1]^2}\eta\,(\partial_u\varphi\,\partial_vf-\partial_v\varphi\,\partial_uf)\,\dd u\,\dd v ,
+\end{equation}
+and changes sign when two of its arguments are exchanged. Testing with $\eta=\varphi$ and $\eta=f$ gives zero, which is conservation of energy and of enstrophy; the code finds it to rounding error.
+
+Along the field we use no special coordinates. To differentiate along $\bm B$, the code follows the actual field lines to the neighbouring toroidal plane and interpolates there, the flux-coordinate independent approach \cite{hariri2013}. X-points, islands, chaotic regions and lines that end on the wall need no separate treatment, and switching the coils on means only that the lines are traced in a different $\hat{\bm B}$. Here Section~\ref{sec:coils} enters the plasma model directly.
+
+The stiff terms are implicit. They form a symmetric positive definite system, which again separates into toroidal harmonics. The effect of the coils on the field lines is kept explicit. Time stepping is second order.
+
+\subsection{Four regimes}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/plasma_regimes.pdf}
+\caption{Four regimes. \emph{Top:} density in the plane $\phi=0$ at one instant, relative to its value at the inner boundary; the white centre is not simulated. \emph{Bottom:} outward particle flux through the middle of the layer, and mean density. The curves with and without coils nearly coincide.}
+\label{fig:plasma}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\caption{Runs compared. $n_{\rm in}$ is the density at the inner boundary, zero being its value at the wall. The flux is averaged over 12 time units.}
+\label{tab:regimes}
+\begin{tabular}{lccccl}
+\toprule
+regime & $n_{\rm in}$ & $\sigma$ & coils & flux & what happens\\
+\midrule
+quiet & 0.6 & 20 & off & 0.0007 & initial noise dies out\\
+turbulent & 3 & 20 & off & 0.274 & large fingers peel off the outer side\\
+hot & 3 & 150 & off & 0.0146 & one small regular wave survives\\
+hot, coils on & 3 & 150 & 90~kAt & 0.0134 & a fixed pattern is added\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The first three start from random noise, directly or through an earlier run. The fingers of the turbulent case are not put in by hand. They appear on the outer side and not on the inner one, as the curvature term requires. Raising $\sigma$ by 7.5 cuts the flux to about 5\,\% (Table~\ref{tab:regimes}).
+
+\paragraph{What the coils do.} One might expect chaotic field lines to make the plasma leak. We compared the hot case with coils against an identical run without them, started from the same state. The coils imprint a stationary three-dimensional pattern on the density, six times stronger than without them, yet the turbulent flux is 8\,\% \emph{lower} and the mean density is unchanged to about 1\,\%. In this model a chaotic field does not imply a chaotic plasma. The conclusion should not be carried over to a real machine, because temperature is constant here, and heat carried by electrons is what responds most to chaotic lines.
+
+\section{What these models leave out}
+\label{sec:limits}
+
+\begin{itemize}
+\item \textbf{Coil study.} The plasma does not respond to the perturbation, while real plasmas partly screen it. The radius and height of the coils are approximate: no published source was found for them. The wall is a smooth curve, not ITER's divertor.
+\item \textbf{Plasma model.} Temperature is constant, ions are cold and the magnetic field is fixed. The ion scale is $\rho=5$~cm, about 60 times its value for a 1~keV edge in ITER, because real eddies are far too small for this grid. The turbulence runs have not been repeated on a finer mesh, so the percentages are indicative.
+\item \textbf{Geometry.} The magnetic axis is excluded from every toroidal domain with a smooth section. Including it requires splines adapted to the polar singularity.
+\end{itemize}
+The natural next step is an equation for the electron temperature, which would test the coils on the quantity they affect most.
+
+\section{Running the code}
+
+\begin{center}\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{9.6cm}@{}}
+\toprule
+file & content\\
+\midrule
+\code{derham.py} & splines, the complex \eqref{eq:complex}, mass matrices, Betti numbers, harmonic fields\\
+\code{geometry.py}, \code{exact.py} & toroidal maps; exact cavity spectrum\\
+\code{validate.py}, \code{tokamak.py} & Section~\ref{sec:maxwell}\\
+\code{chaos.py} & helical wall ripple, Section~\ref{sec:helical}\\
+\code{equilibrium.py}, \code{elm\_coils.py}, \code{edge.py} & X-point plasma, coils, current scan, Section~\ref{sec:coils}\\
+\code{plasma.py}, \code{regimes.py} & turbulence, Section~\ref{sec:plasma}\\
+\code{viewer/}, \code{plasma-viewer/} & the two interactive 3D pages\\
+\code{paper/} & this document and its figures\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Install with \code{pip install -r requirements.txt} and run \code{python -m pytest} for the 13 checks (about half a minute). Each page needs a local server: \code{python -m http.server} in its folder, then open the address it prints.
+
+\begin{thebibliography}{99}\small
+\bibitem{hughes2005} T.~J.~R. Hughes, J.~A. Cottrell, Y. Bazilevs. Isogeometric analysis: CAD, finite elements, NURBS, exact geometry and mesh refinement. \emph{Comput. Methods Appl. Mech. Engrg.} 194 (2005) 4135--4195. \href{https://doi.org/10.1016/j.cma.2004.10.008}{doi:10.1016/j.cma.2004.10.008}
+\bibitem{buffa2010} A. Buffa, G. Sangalli, R. V\'azquez. Isogeometric analysis in electromagnetics: B-splines approximation. \emph{Comput. Methods Appl. Mech. Engrg.} 199 (2010) 1143--1152.
+\bibitem{buffa2011} A. Buffa, J. Rivas, G. Sangalli, R. V\'azquez. Isogeometric discrete differential forms in three dimensions. \emph{SIAM J. Numer. Anal.} 49 (2011) 818--844. \href{https://doi.org/10.1137/100786708}{doi:10.1137/100786708}
+\bibitem{arnold2006} D.~N. Arnold, R.~S. Falk, R. Winther. Finite element exterior calculus, homological techniques, and applications. \emph{Acta Numerica} 15 (2006) 1--155. \href{https://doi.org/10.1017/S0962492906210018}{doi:10.1017/S0962492906210018}
+\bibitem{chirikov1979} B.~V. Chirikov. A universal instability of many-dimensional oscillator systems. \emph{Phys. Rep.} 52 (1979) 263--379. \href{https://doi.org/10.1016/0370-1573(79)90023-1}{doi:10.1016/0370-1573(79)90023-1}
+\bibitem{ripple2008} Fast-ion losses due to magnetic ripple in ITER, including ferritic inserts and test blanket modules. 22nd IAEA Fusion Energy Conference (2008), paper IT/P6-2. \href{https://www-pub.iaea.org/MTCD/Meetings/FEC2008/it_p6-2.pdf}{www-pub.iaea.org}
+\bibitem{cerfon2010} A.~J. Cerfon, J.~P. Freidberg. ``One size fits all'' analytic solutions to the Grad--Shafranov equation. \emph{Phys. Plasmas} 17 (2010) 032502.
+\bibitem{evans2012} T.~E. Evans, D.~M. Orlov, A. Wingen, W. Wu, A. Loarte, T.~A. Casper, O. Schmitz, G. Saibene, M.~J. Schaffer. 3D vacuum magnetic field modeling of the ITER ELM control coils during standard operating scenarios. Report GA-A27389 (2012); journal version in \emph{Nucl. Fusion} 53 (2013) 093029. \href{https://fusion.gat.com/pubs-ext/IAEA12/A27389.pdf}{fusion.gat.com}
+\bibitem{hu2021} Q.~M. Hu, J.-K. Park, N.~C. Logan, S.~M. Yang, B.~A. Grierson, R. Nazikian, Q. Yu. Nonlinear two-fluid modeling of plasma response to RMPs for the ELM control in the ITER baseline. \emph{Nucl. Fusion} 61 (2021) 106006. \href{https://doi.org/10.1088/1741-4326/ac1d85}{doi:10.1088/1741-4326/ac1d85}
+\bibitem{hasegawa1983} A. Hasegawa, M. Wakatani. Plasma edge turbulence. \emph{Phys. Rev. Lett.} 50 (1983) 682--686. \href{https://doi.org/10.1103/PhysRevLett.50.682}{doi:10.1103/PhysRevLett.50.682}
+\bibitem{hariri2013} F. Hariri, M. Ottaviani. A flux-coordinate independent field-aligned approach to plasma turbulence simulations. \emph{Comput. Phys. Commun.} 184 (2013) 2419--2429.
+\end{thebibliography}
+
+\end{document}

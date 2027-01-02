@@ -1,82 +1,98 @@
 # Maxwell on a torus, with isogeometric analysis
 
-A 3D isogeometric solver for Maxwell's equations on toroidal domains, written
-from scratch in Python (NumPy and SciPy). It computes two things on a
-tokamak-sized torus: the static magnetic field between plasma and wall, and the
-resonant modes of an empty chamber.
+3D isogeometric solvers on tokamak-shaped domains, written from scratch in
+Python: Maxwell's equations, the chaotic field lines that appear when the
+symmetry is broken, and a turbulent plasma in the same geometry.
 
-![Field line, poloidal field and lowest cavity mode](tokamak.png)
+**[Read the explanation (PDF)](paper/maxwell-torus.pdf)**: how the method works,
+what each ripple term does, the results and their limits.
+
+| Field lines at the edge, coils on | Turbulent plasma |
+|---|---|
+| ![Field lines and coils](paper/figures/field_lines.png) | ![Turbulent plasma](paper/figures/plasma.png) |
 
 ## The idea
 
-Maxwell's equations live on the de Rham complex
+The derivative of a spline of degree p is a spline of degree p-1. Mixing the two
+degrees gives four spaces
 
     H1 --grad--> H(curl) --curl--> H(div) --div--> L2
 
-and a discretisation is safe when it reproduces the whole complex, not just each
-space. Splines do this naturally, because the derivative of a spline of degree p
-is a spline of degree p-1. Mixing the two degrees gives four spaces for which
-curl grad = 0 and div curl = 0 hold exactly: grad, curl and div become matrices
-with entries 0, 1 and -1. These see only the topology. The shape of the torus
-enters only through the mass matrices.
-
-Two consequences can be read off the matrices:
-
-- **The Betti numbers are ranks.** A solid torus has b1 = 1. The gap between
-  plasma and wall is T² x I and has b1 = 2.
-- **Those are the currents.** In a region without current, a static B tangent to
-  the boundary is a harmonic 1-form, so b1 numbers fix it. In the gap they are
-  its two circulations: by Ampère's law, the coil current and the plasma current.
+on which curl grad = 0 and div curl = 0 hold exactly: grad, curl and div become
+matrices with entries 0, 1 and -1. Topology lives in those matrices, geometry
+only in the mass matrices. Cavities get no spurious modes, and magnetic fields
+have no divergence that could act as friction on their field lines.
 
 ## Results
 
-`python validate.py`, on a torus with square section, where the answers are known:
+**Checks against exact solutions** (`validate.py`, `tokamak.py`). The static field
+converges to 1/R with order p, and cavity eigenvalues with order 2p. Below
+k² = 16 there are 14 modes: the solver finds 14, while equal degrees give 137.
 
-![Convergence and spectrum against exact results](validation.png)
+![Convergence and spectrum](validation.png)
 
-- The harmonic field converges to 1/R with order p (degrees 1, 2, 3).
-- k² of the TE11 mode converges with order 2p to the root of the Bessel equation.
-- Below k² = 16 there are 14 exact modes and the solver finds 14, all within 0.3 %
-  on a coarse mesh. Using the same splines for all three components of E, on the
-  same mesh, gives 137.
+**A helical ripple of the wall** (`chaos.py`). Surfaces with rational q break into
+islands, whose width grows like the square root of the ripple, and then into
+chaos. The divergence stays near 1e-16.
 
-`python tokamak.py`, with major radius 6.2 m, minor radius 2 m, 5.3 T and 15 MA
-(close to ITER):
+![Islands and chaos](chaos.gif)
 
-- The energy of the poloidal field is bracketed by the 3D solution from above and
-  by an unrelated 2D problem from below; the two agree to 2e-8.
-- The safety factor on the plasma surface is q = 2.650.
-- The lowest mode of the D-shaped chamber is at 21.507 MHz. A 2D problem on a fine
-  mesh gives 21.5075 and the 3D solver 21.5066.
+**An X-point plasma with 27 ITER-like coils** (`equilibrium.py`, `elm_coils.py`,
+`edge.py`). The coil field matches Biot-Savart to 0.1 % inside the plasma edge.
+The layer that loses field lines grows from the outer 2 % of the flux at 15 kAt
+to 19 % at 90 kAt. The best coil phases agree with published ones; the current
+needed to meet the usual overlap criterion is higher (75 against 35-50 kAt).
 
-## What it does not do
+![Current scan](edge.png)
 
-There is no plasma model. The plasma surface is given, and the wall is a perfect
-conductor shaped like it, so the q above is that of an idealised vacuum field and
-not a prediction for a real machine. Finding the plasma shape from its pressure
-and current is the Grad-Shafranov equation, the natural next step.
+**Edge turbulence** (`plasma.py`, `regimes.py`). Two equations, for density and
+electric potential. With a steep density step, fingers peel off the outer side;
+7.5 times more conduction along the field cuts the leak to about 5 %. Switching
+the coils on adds a fixed pattern but hardly changes the leak.
 
-The chamber has four true corners. A smooth D needs either a polar axis or
-several patches, which are not implemented. At the two wide corners the field is
-less regular, so convergence there is slower than on the square section.
+## Interactive 3D pages
+
+`viewer/` (field lines against coil current) and `plasma-viewer/` (the plasma in
+four regimes) need a local server and a connection for the three.js library:
+
+    cd plasma-viewer && python -m http.server     # then open the address shown
+
+## Run
+
+    pip install -r requirements.txt
+    python -m pytest                     # 13 checks, about half a minute
+    python validate.py                   # about a minute
+    python tokamak.py                    # about half a minute
+    python chaos.py                      # a few minutes
+    python edge.py                       # about six minutes
+    python regimes.py turbulent runs     # about fifteen minutes, writes to runs/
+
+`runs/` must exist. `regimes.py` takes a last argument, the `_last.npz` of another
+run to start from. In the results, `hot` and `turbulent` started from earlier
+developed states, and `coils` and `control` from the end of `hot`.
+`plasma_export.py` turns runs into data for the page.
 
 ## Files
 
 | File | Content |
 |---|---|
 | `derham.py` | splines, the complex, mass matrices, Betti numbers, harmonic fields, cavity modes |
-| `geometry.py` | exact NURBS circle, square and D-shaped sections, plasma-wall gap |
-| `exact.py` | exact spectrum of the square-section torus |
-| `validate.py`, `tokamak.py` | the two experiments and their figures |
-| `test_maxwell.py` | seven checks, a few seconds |
+| `geometry.py`, `exact.py` | toroidal maps with the exact NURBS circle; exact cavity spectrum |
+| `chaos.py`, `chaos3d.py` | helical wall ripple, in section and in 3D |
+| `equilibrium.py` | Grad-Shafranov equilibrium with an X-point |
+| `elm_coils.py`, `edge.py` | coil field, islands, field-line tracing, current scan |
+| `plasma.py`, `regimes.py`, `plasma_export.py` | turbulence model, its runs, data for the page |
+| `validate.py`, `tokamak.py`, `animate.py` | checks, vacuum field and cavity modes, their animation |
+| `test_maxwell.py`, `test_plasma.py` | the 13 checks |
+| `paper/` | the PDF, its LaTeX source and figures |
 
-    pip install -r requirements.txt
-    python -m pytest
-    python validate.py     # about a minute
-    python tokamak.py      # about half a minute
+## Limits
 
-## Background
+- The plasma does not react to the coils in the field-line study, and the height
+  and radius of the coils are approximate.
+- In the plasma model temperature is constant, the magnetic field is fixed, and
+  the ion scale is about 60 times too large. The runs were not repeated on a finer
+  mesh, so the percentages are indicative.
+- The magnetic axis is not included in the domains with a smooth section.
 
-A. Buffa, G. Sangalli and R. Vázquez introduced spline complexes for
-electromagnetism; D. N. Arnold, R. S. Falk and R. Winther's finite element
-exterior calculus explains why preserving the complex is what matters.
+References are in the PDF.

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plasma in motion</title>
+<meta name="claude:search" content="Interactive 3D animation of plasma turbulence at the edge of a tokamak, computed in 3D. Switch between quiet, turbulent, hot and coils-on plasmas, turn the torus by dragging, and watch density fingers and streaming ions. Dark plum scene with glowing pink plasma. Also known as a fusion edge turbulence simulation or gyro-fluid viewer.">
+<style>
+:root{--bg:#1b0e17;--panel:#28161f;--ink:#f7e9ee;--soft:#cdb3bf;--pink:#ff5c93;--pale:#b9d3df;--copper:#d98a4e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:600;line-height:1.08;margin:0;text-wrap:balance}
+p{margin:0;max-width:66ch}
+.in{max-width:1180px;margin:auto;padding-inline:max(18px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&display=swap">
+</head>
+<body>
+<style>
+#stage{position:relative;height:min(74vh,800px);min-height:420px;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#view:active{cursor:grabbing}
+#stage header{position:absolute;inset:0 0 auto 0;pointer-events:none;padding-top:22px}
+h1{font-size:clamp(28px,4.4vw,46px)}
+#wait{position:absolute;left:0;right:0;bottom:16px;text-align:center;color:var(--soft);pointer-events:none}
+#desk{background:var(--panel)}
+#desk .in{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px 40px;padding-block:20px 26px;align-items:start}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns+.btns{margin-top:10px}
+button{font:inherit;font-size:15px;color:var(--ink);background:#3b222e;border:0;border-radius:8px;min-height:44px;padding:0 15px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#modes button{font-size:17px;font-weight:600}
+:focus-visible{outline:3px solid var(--pale);outline-offset:2px}
+#say{font-size:18px;line-height:1.45}
+#trace{width:100%;height:92px;display:block;margin-top:14px}
+#trace text{fill:var(--soft);font-size:13px}
+@media(max-width:720px){#desk .in{grid-template-columns:minmax(0,1fr)}#say{font-size:17px;min-height:6em;order:-1}#stage{height:56vh}}
+</style>
+<div id="stage">
+<canvas id="view" tabindex="0" aria-label="3D tokamak plasma. Drag to turn, pinch or scroll to zoom, arrow keys also turn it."></canvas>
+<header><div class="in"><h1>Plasma in motion</h1></div></header>
+<div id="wait" role="status">Loading the plasma…</div>
+</div>
+<div id="desk"><div class="in">
+<div>
+<div class="btns" id="modes" role="group" aria-label="Plasma regime"></div>
+<div class="btns" role="group" aria-label="Display"><button id="play" aria-pressed="false">Pause</button><button id="wave" aria-pressed="false">Ripples only</button><button data-v="all" aria-pressed="true">Whole</button><button data-v="cut" aria-pressed="false">Cut face</button><button data-v="gap" aria-pressed="false">Ions crossing</button></div>
+<svg id="trace" role="img" aria-label="Particles carried outwards over time, all regimes on one scale, with the chosen one highlighted"></svg>
+</div>
+<p id="say" aria-live="polite"></p>
+</div></div>
+
+<style>
+#more .in{padding-block:clamp(36px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px 48px}
+#more h2{font-size:26px;margin-bottom:10px}
+#more p{color:#e6d3db}
+#more p+p{margin-top:12px}
+#bars{display:grid;gap:12px}
+#bars div{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.5em;gap:10px;align-items:center}
+#bars i{display:block;height:18px;border-radius:3px;background:#7d5468;min-width:2px}
+#bars b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:720px){#more .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="more"><div class="in">
+<div><h2>How fast each plasma leaks</h2><div id="bars"></div><p id="barnote" style="font-size:14px;margin-top:12px;color:var(--soft)">Average outward flow of particles carried by the turbulence, relative to the turbulent case. The quiet plasma also has a five times smaller density step.</p></div>
+<div><h2>What you are looking at</h2><p>The bright body is plasma density on a surface 90% of the way out. The two cut faces show the whole edge layer, dense inside and empty at the wall. The dots crossing the open quarter are ions streaming along the magnetic field.</p><p>Nobody draws the fingers. They grow from random noise by solving the equations, and mostly on the outer side, where the curved field pushes plasma outwards.</p></div>
+<div><h2>What is solved</h2><p>Two coupled equations in 3D, for density and electric potential, on the same X‑point geometry as the field-line model: the plasma drifts in its own electric field, electrons run along the field lines, and curvature drives it outwards. The splines conserve the energy and enstrophy of the flow to rounding error.</p></div>
+<div><h2>What is simplified</h2><p>The ion scale, which sets the size of the eddies, is about 60 times larger than at a 1 keV edge in ITER, so that a small computer can resolve them. Temperature is constant, ions are cold, and the magnetic field does not react to the plasma. The bright core inside the cut faces is not simulated. Use it to see how regimes differ, not to predict a real machine.</p></div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s), T = window.THREE, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const OPEN = Math.PI * 1.5, NV = 256, NU = 64, NT = 49, COLS = 8, H = 2 * NU + NT, SPEED = 6.5;   // frames per second
+const MODES = [
+  ['quiet', 'Quiet', 'The density step is small, so nothing feeds the ripples. The starting noise fades and the plasma stays smooth.'],
+  ['turbulent', 'Turbulent', 'A steep density step drives large fingers that peel off the outer side and carry plasma to the wall.'],
+  ['hot', 'Hot', 'Same density step, but electrons run 7.5 times more freely along the field and short out the fingers. A small regular wave is left, and the leak drops to about 5%.'],
+  ['coils', 'Hot + coils', 'The coils at 90 kAt stamp a fixed pattern on the plasma, six times stronger than without them. The leak barely changes: the ripples move about 8% fewer particles.']];
+const store = {}; let shape, mode = null, clock = 0, last = 0, playing = !calm, dirty = true;
+
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, .1, 200), view = $('#view');
+scene.background = new T.Color(0x1b0e17);
+const ren = new T.WebGLRenderer({ canvas: view, antialias: true, preserveDrawingBuffer: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+const put = (a, i, R, f, Z) => { a[i] = R * Math.cos(f); a[i + 1] = Z; a[i + 2] = -R * Math.sin(f); };
+
+const shared = { sheet: { value: null }, f0: { value: 0 }, f1: { value: 0 }, mixf: { value: 0 }, size: { value: new T.Vector2(1, 1) }, rip: { value: 0 }, still: { value: 0 }, gain: { value: 1 } };
+const TILE = `
+uniform sampler2D sheet;uniform float f0,f1,mixf,rip,still,gain;uniform vec2 size;
+// one picture of the sheet: k-th tile, rows r0..r0+n, q in 0..1 both ways
+float tile(float k,float r0,float n,vec2 q){vec2 c=vec2(mod(k,${COLS}.),floor(k/${COLS}.));
+ vec2 p=c*vec2(${NV}.,${H}.)+vec2(.5+q.x*${NV - 1}.,r0+.5+q.y*(n-1.));return texture2D(sheet,p/size).r;}
+float now(float r0,float n,vec2 q){return mix(tile(f0,r0,n,q),tile(f1,r0,n,q),mixf);}
+vec3 glow(float x){x=clamp(x,0.,1.);vec3 a=vec3(.05,.022,.045),b=vec3(.40,.07,.22),c=vec3(1.,.30,.50),d=vec3(1.,.93,.84);
+ return x<.3?mix(a,b,x/.3):x<.65?mix(b,c,(x-.3)/.35):mix(c,d,(x-.65)/.35);}
+vec3 two(float w){vec3 m=vec3(.10,.05,.085);return w>0.?mix(m,vec3(1.,.42,.58),min(w,1.)):mix(m,vec3(.70,.87,.95),min(-w,1.));}`;
+const shade = (body, extra = {}) => new T.ShaderMaterial({ uniforms: shared, side: T.DoubleSide, ...extra,
+  vertexShader: 'varying vec2 q;varying vec3 nn;varying vec3 vv;void main(){q=uv;nn=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);vv=-p.xyz;gl_Position=projectionMatrix*p;}',
+  fragmentShader: `varying vec2 q;varying vec3 nn;varying vec3 vv;${TILE}void main(){${body}gl_FragColor=vec4(pow(c,vec3(1.)),1.);}` });
+
+/* radius from the axis at depth u on the ray v, both 0..1 */
+const ray = (arr, v) => { const x = (v - Math.floor(v)) * (NV - 1), i = Math.min(NV - 2, x | 0); return arr[i] + (arr[i + 1] - arr[i]) * (x - i); };
+const spot = (u, v) => { const r = ray(shape.inner, v) * (1 - u) + ray(shape.outer, v) * u, a = 2 * Math.PI * v; return [shape.axis[0] + r * Math.cos(a), shape.axis[1] + r * Math.sin(a)]; };
+function sheetMesh(n, m, place) {
+  const pos = new Float32Array((n + 1) * (m + 1) * 3), uv = new Float32Array((n + 1) * (m + 1) * 2), idx = [];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    const k = i * (m + 1) + j, [R, f, Z, a, b] = place(i / n, j / m);
+    put(pos, 3 * k, R, f, Z); uv.set([a, b], 2 * k);
+    if (i < n && j < m) idx.push(k, k + 1, k + m + 1, k + m + 1, k + 1, k + m + 2);
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const tube = (pts, r, col) => new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 260, r, 6, true), new T.MeshBasicMaterial({ color: col }));
+let ions, ionPos, tails, tailPos, coils = new T.Group();
+const PHASE = { upper: 72, middle: 0, lower: 56 };
+
+function build() {
+  // the glowing body: a flux surface from 0 to 270 degrees
+  scene.add(new T.Mesh(sheetMesh(216, 200, (x, v) => { const [R, Z] = spot(ray(shape.surface, v), v); return [R, x * OPEN, Z, v, x * 2.25]; }),
+    shade(`float w=(now(${2 * NU}.,${NT}.,vec2(q.x,fract(q.y)))-.502)*2.;
+      float facing=abs(dot(normalize(nn),normalize(vv)));float lit=.55+.45*facing;
+      vec3 body=glow(.50+.62*w)*lit+vec3(1.,.45,.6)*pow(1.-facing,3.)*.22;
+      vec3 c=mix(body,two(w*1.5*gain)*(.6+.4*lit),rip);`)));
+  // the two cut faces
+  [0, OPEN].forEach((f, k) => {
+    scene.add(new T.Mesh(sheetMesh(40, 256, (u, v) => { const [R, Z] = spot(u, v); return [R, f, Z, v, u]; }),
+      shade(`float d=now(${k * NU}.,${NU}.,q),m=tile(still,${k * NU}.,${NU}.,q);vec3 c=mix(glow(d*1.02),two((d-m)*5.*gain),rip);`)));
+    scene.add(new T.Mesh(sheetMesh(1, 128, (u, v) => { const [R, Z] = spot(0, v); return [shape.axis[0] + (R - shape.axis[0]) * u, f, shape.axis[1] + (Z - shape.axis[1]) * u, v, u]; }),
+      shade('vec3 c=mix(vec3(1.,.95,.88),vec3(.13,.07,.11),rip);')));
+    const ring = u => Array.from({ length: 120 }, (_, i) => { const [R, Z] = spot(u, i / 120), a = [0, 0, 0]; put(a, 0, R, f, Z); return new T.Vector3(...a); });
+    scene.add(tube(ring(1), .04, 0xcbb3be));
+  });
+  // coils, as on the field-line page; those over the cut are left out
+  const rows = [[30, 29.4, [8.26, 2.13], [7.74, 2.88]], [26.7, 20.9, [8.66, -1.05], [8.62, 1.29]], [30, 30.5, [7.77, -2.88], [8.23, -2.04]]];
+  const mat = new T.MeshBasicMaterial({ color: 0xd98a4e });
+  for (const [c, s, lo, hi] of rows) for (let j = 0; j < 9; j++) {
+    const m = c + 40 * j; if (m > 258) continue;
+    const at = (e, a) => { const p = [0, 0, 0]; put(p, 0, e[0], a * Math.PI / 180, e[1]); return new T.Vector3(...p); }, p = [], n = 6;
+    for (let i = 0; i <= n; i++) p.push(at(lo, m - s / 2 + s * i / n));
+    for (let i = 0; i <= n; i++) p.push(at(hi, m + s / 2 - s * i / n));
+    const path = new T.CurvePath(); p.forEach((q, i) => path.add(new T.LineCurve3(q, p[(i + 1) % p.length])));
+    coils.add(new T.Mesh(new T.TubeGeometry(path, 120, .06, 8, true), mat));
+  }
+  scene.add(coils);
+}
+function makeIons(n) {
+  if (ions) { scene.remove(ions); ions.geometry.dispose(); }
+  ionPos = new Float32Array(n * 9);
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(ionPos, 3).setUsage(T.DynamicDrawUsage));
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), r = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  r.addColorStop(0, '#fff'); r.addColorStop(.35, '#ffe3ea'); r.addColorStop(1, 'rgba(255,120,160,0)'); x.fillStyle = r; x.fillRect(0, 0, 32, 32);
+  ions = new T.Points(g, new T.PointsMaterial({ size: .13, map: new T.CanvasTexture(c), transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+  ions.frustumCulled = false; scene.add(ions);
+  if (tails) { scene.remove(tails); tails.geometry.dispose(); }
+  tailPos = new Float32Array(n * 18);               // a short trail behind each ion
+  const h = new T.BufferGeometry(), col = new Float32Array(n * 18);
+  for (let i = 0; i < n * 3; i++) col.set([0, 0, 0, 1, .62, .76], 6 * i);
+  h.setAttribute('position', new T.BufferAttribute(tailPos, 3).setUsage(T.DynamicDrawUsage)); h.setAttribute('color', new T.BufferAttribute(col, 3));
+  tails = new T.LineSegments(h, new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+  tails.frustumCulled = false; scene.add(tails);
+}
+function moveIons(d, k, s) {
+  const n = d.ions, A = d.track, a = k * n * 3, b = Math.min(d.frames - 1, k + 1) * n * 3;
+  for (let i = 0; i < n; i++) {
+    const u0 = A[a + 3 * i], u1 = A[b + 3 * i], hide = u0 === 65535 || u1 === 65535;
+    let v0 = A[a + 3 * i + 1], v1 = A[b + 3 * i + 1], t0 = A[a + 3 * i + 2], t1 = A[b + 3 * i + 2];
+    if (v1 - v0 > 32768) v1 -= 65536; if (v0 - v1 > 32768) v1 += 65536;
+    if (t1 - t0 > 32768) t1 -= 65536; if (t0 - t1 > 32768) t1 += 65536;
+    const where = q => { const [R, Z] = spot(Math.min(1, Math.max(0, (u0 + (u1 - u0) * q) / 65000)), (v0 + (v1 - v0) * q) / 65536); return [R, (t0 + (t1 - t0) * q) / 65536 * 2 * Math.PI, Z]; };
+    const [R, f, Z] = where(s), [R2, f2, Z2] = where(s - 1.6);
+    for (let c = 0; c < 3; c++) {
+      const g = c * 2 * Math.PI / 3;
+      put(ionPos, 9 * i + 3 * c, hide ? 0 : R, f + g, hide ? -99 : Z);
+      put(tailPos, 18 * i + 6 * c, hide ? 0 : R2, f2 + g, hide ? -99 : Z2); put(tailPos, 18 * i + 6 * c + 3, hide ? 0 : R, f + g, hide ? -99 : Z);
+    }
+  }
+  tails.geometry.attributes.position.needsUpdate = true;
+  ions.geometry.attributes.position.needsUpdate = true;
+}
+
+async function get(name) {
+  if (store[name]) return store[name];
+  const r = await fetch(name + '.json'), rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; $('#wait').textContent = `Loading the plasma… ${(n / 1e6).toFixed(1)} MB`; }
+  const d = JSON.parse(await new Blob(parts).text());
+  d.track = new Uint16Array(Uint8Array.from(atob(d.tracks), c => c.charCodeAt(0)).buffer); delete d.tracks;
+  const img = new Image(); img.src = d.sheet; await img.decode(); delete d.sheet;
+  d.tex = new T.Texture(img); d.tex.flipY = false; d.tex.generateMipmaps = false; d.tex.minFilter = d.tex.magFilter = T.LinearFilter; d.tex.needsUpdate = true;
+  d.w = img.naturalWidth; d.h = img.naturalHeight;
+  return store[name] = d;
+}
+let want = null, info = {};
+async function choose(name) {
+  want = name; document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === name));
+  const d = await get(name); if (want !== name) return;
+  $('#wait').textContent = ''; mode = d; clock = 0;
+  shared.sheet.value = d.tex; shared.size.value.set(d.w, d.h); shared.still.value = d.frames;
+  shared.gain.value = name === 'turbulent' ? 1 : 4;     // faint ripples are shown four times stronger
+  $('#wave').textContent = name === 'turbulent' ? 'Ripples only' : 'Ripples only, ×4';
+  coils.visible = name === 'coils'; makeIons(d.ions);
+  $('#say').textContent = MODES.find(m => m[0] === name)[2]; chart(); dirty = true;
+}
+function chart() {
+  const s = $('#trace'), w = s.clientWidth, h = s.clientHeight, top = info.top, X = i => i / 95 * w, Y = v => h - 22 - Math.max(0, v) / top * (h - 30);
+  s.innerHTML = MODES.map(m => `<path d="${info[m[0]].map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('')}" fill="none" stroke="${m[0] === want ? '#ff5c93' : '#70495c'}" stroke-width="${m[0] === want ? 3 : 1.3}"/>`).join('') +
+    `<line id="cursor" y1="4" y2="${h - 20}" stroke="#f7e9ee"/><text x="0" y="${h - 4}">Outward particle flow over time</text>`;
+}
+
+const views = { all: { a: -.80, e: .50, d: 29, t: [0, -.5, 0] }, cut: { a: -1.47, e: .05, d: 13.5, t: [6.1, -.1, 0] }, gap: { a: -.80, e: .30, d: 15, t: [2.6, -.3, 2.6] } };
+const at = { ...views.all, t: [...views.all.t] }; let to = null;
+function frame(ms) {
+  const w = view.clientWidth, h = view.clientHeight, dt = Math.min(.1, (ms - last) / 1e3); last = ms;
+  if (view.width !== Math.round(w * ren.getPixelRatio()) || view.height !== Math.round(h * ren.getPixelRatio())) { ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
+  if (to) {
+    const k = calm ? 1 : .09; let m = 0;
+    for (const q of ['a', 'e', 'd']) { m = Math.max(m, Math.abs(to[q] - at[q])); at[q] += (to[q] - at[q]) * k; }
+    at.t = at.t.map((v, i) => { m = Math.max(m, Math.abs(to.t[i] - v)); return v + (to.t[i] - v) * k; });
+    if (m < .002) to = null; dirty = true;
+  }
+  if (mode) {
+    if (playing) { clock = (clock + dt * SPEED) % (mode.frames - 1); dirty = true; }
+    if (dirty) {
+      const k = Math.floor(clock);
+      shared.f0.value = k; shared.f1.value = Math.min(mode.frames - 1, k + 1); shared.mixf.value = clock - k;
+      moveIons(mode, k, clock - k);
+      const c = $('#cursor'), x = clock / (mode.frames - 1) * $('#trace').clientWidth; if (c) { c.setAttribute('x1', x); c.setAttribute('x2', x); }
+      const d = at.d * Math.max(1, 1.13 / cam.aspect), t = new T.Vector3(...at.t);
+      cam.position.set(t.x + d * Math.cos(at.e) * Math.cos(-at.a), t.y + d * Math.sin(at.e), t.z + d * Math.cos(at.e) * Math.sin(-at.a));
+      cam.lookAt(t); ren.render(scene, cam); dirty = false;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+const look = v => { to = views[v]; document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
+const fingers = new Map(); let gap = 0;
+const turn = (x, y) => { to = null; at.a -= x * .006; at.e = Math.min(1.45, Math.max(-.6, at.e + y * .005)); dirty = true; };
+const zoom = f => { to = null; at.d = Math.min(60, Math.max(4, at.d * f)); dirty = true; };
+view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); gap = 0; });
+view.addEventListener('pointermove', e => {
+  const p = fingers.get(e.pointerId); if (!p) return;
+  if (fingers.size === 1) turn(e.clientX - p[0], e.clientY - p[1]);
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], g = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom(gap / g); gap = g; }
+});
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, e => { fingers.delete(e.pointerId); gap = 0; });
+view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .001)); }, { passive: false });
+view.addEventListener('keydown', e => { const k = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (k) { e.preventDefault(); turn(...k); } else if (e.key === '+') zoom(.9); else if (e.key === '-') zoom(1.1); });
+document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => look(b.dataset.v)));
+const label = () => { $('#play').textContent = playing ? 'Pause' : 'Play'; }; label();
+$('#play').addEventListener('click', () => { playing = !playing; label(); });
+$('#wave').addEventListener('click', e => { const on = !shared.rip.value; shared.rip.value = +on; e.currentTarget.setAttribute('aria-pressed', on); dirty = true; });
+$('#modes').innerHTML = MODES.map(m => `<button data-m="${m[0]}" aria-pressed="false">${m[1]}</button>`).join('');
+const fail = e => { $('#wait').textContent = 'The plasma data did not load. Reload the page to try again.'; console.error(e); };
+document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => choose(b.dataset.m).catch(fail)));
+const ro = new ResizeObserver(() => { dirty = true; if (info.top) chart(); }); ro.observe($('#stage'));
+(async () => {
+  shape = await (await fetch('shape.json')).json();
+  info = await (await fetch('flux.json')).json();
+  info.top = Math.max(...MODES.flatMap(m => info[m[0]])) * 1.05;
+  const mean = a => a.reduce((s, v) => s + v, 0) / a.length, ref = mean(info.turbulent);
+  $('#bars').innerHTML = MODES.map(m => { const r = mean(info[m[0]]) / ref * 100; return `<div><span>${m[1]}</span><i style="width:${Math.max(0, r)}%"></i><b>${r.toFixed(0)}%</b></div>`; }).join('');
+  build(); await choose('turbulent');
+  window.plasma = { choose, look, at, set: (t, p) => { playing = p; clock = t; dirty = true; }, rip: v => { shared.rip.value = v; dirty = true; } };
+})().catch(fail);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
